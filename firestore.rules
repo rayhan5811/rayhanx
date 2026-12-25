@@ -1,0 +1,110 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == 'yfh232124@gmail.com' ||
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isHex(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidConfigMap(c) {
+      return c is map &&
+        c.keys().size() <= 64 &&
+        !('adminPassword' in c) &&
+        !('customAudioDataUrl' in c) &&
+        !('customVideoDataUrl' in c) &&
+        c.displayName is string && c.displayName.size() <= 80 &&
+        c.bio is string && c.bio.size() <= 300 &&
+        c.location is string && c.location.size() <= 80 &&
+        c.discordUser is string && c.discordUser.size() <= 80 &&
+        c.discordStatus is string && c.discordStatus.size() <= 80 &&
+        c.discordUrl is string && c.discordUrl.size() <= 300 &&
+        c.quote1 is string && c.quote1.size() <= 320 &&
+        c.quote2 is string && c.quote2.size() <= 320 &&
+        c.quote3 is string && c.quote3.size() <= 320 &&
+        c.enterText is string && c.enterText.size() <= 80 &&
+        isHex(c.bgColor) &&
+        isHex(c.borderColor) &&
+        isHex(c.cardTint) &&
+        isHex(c.glowColor) &&
+        c.socials is list && c.socials.size() <= 80 &&
+        (c.socials.size() == 0 || c.socials[0] is map);
+    }
+
+    // Anti-Update-Gap Validation Blueprint for /siteConfig/live
+    function isValidSiteConfigLive(data) {
+      return data.keys().hasAll(['ownerId', 'version', 'createdAt', 'updatedAt', 'config']) &&
+        data.keys().hasOnly(['ownerId', 'version', 'createdAt', 'updatedAt', 'config']) &&
+        isValidId(data.ownerId) &&
+        data.version is int && data.version >= 1 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidConfigMap(data.config);
+    }
+
+    match /siteConfig/{configId} {
+      // Publicly readable so all visitors receive live updates immediately
+      allow get: if isValidId(configId) && (configId == 'live' || configId == 'public');
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(configId) &&
+        configId == 'live' &&
+        isValidSiteConfigLive(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isSignedIn() &&
+        isValidId(configId) &&
+        configId == 'live' &&
+        isValidSiteConfigLive(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().version >= existing().version &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['version', 'updatedAt', 'config']);
+
+      allow delete: if isSignedIn() &&
+        isValidId(configId) &&
+        configId == 'live' &&
+        isAdmin();
+    }
+
+    // Admin UID allowlist (console-managed only)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+  }
+}

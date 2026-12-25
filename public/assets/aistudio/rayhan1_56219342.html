@@ -731,7 +731,11 @@
 
     .drawer-sticky-bar {
       position: sticky;
+      z-index: 30;
       bottom: calc(-1 * max(16px, env(safe-area-inset-bottom)));
+      background: #0a0a16;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.72);
       margin-left: calc(-1 * max(16px, env(safe-area-inset-left)));
       margin-right: calc(-1 * max(16px, env(safe-area-inset-right)));
       padding-left: max(16px, env(safe-area-inset-left));
@@ -1890,6 +1894,9 @@
 
       <!-- TAB: MEDIA -->
       <div class="drawer-tab-pane space-y-3" data-pane="media">
+        <div class="rounded-xl border border-sky-400/20 bg-sky-500/10 px-3 py-2 text-[10.5px] leading-relaxed text-sky-100/85">
+          All text, colors, links, Discord &amp; intro settings sync live for everyone. Uploaded video/audio/image files are baked into <span class="font-semibold text-white">Download Ready-to-Host HTML</span>.
+        </div>
         <div class="az-section">
           <div class="flex items-center justify-between">
             <span class="font-semibold text-sky-200">Background Song / Sound</span>
@@ -2008,10 +2015,22 @@
           </div>
           <button id="resetAllDefaultsBtn" type="button" class="w-full py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-100 text-[11px] font-semibold transition">Reset Everything to Defaults</button>
         </div>
+        <div id="cloudSyncBar" class="hidden az-section">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0 flex items-center gap-1.5">
+              <span id="cloudSyncDot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-shrink-0"></span>
+              <span id="cloudSyncText" class="text-[11px] text-white/80 truncate">Live Sync ready</span>
+            </div>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <button id="cloudSignInBtn" type="button" class="hidden px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-semibold transition cursor-pointer">Switch</button>
+              <button id="cloudSignOutBtn" type="button" class="hidden px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white/75 text-[10px] font-medium transition cursor-pointer">Disconnect</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Sticky Save Changes & Export Bar -->
-      <div class="drawer-sticky-bar pt-3 mt-2 bg-[#0a0a16]/95 border-t border-white/12 space-y-2.5">
+      <div class="drawer-sticky-bar pt-3 mt-3 space-y-2.5">
         <div class="flex items-center justify-between text-[11px]">
           <span id="saveStatusWrap" class="inline-flex items-center gap-1.5 text-emerald-300/90">
             <span id="saveStatusDot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
@@ -2482,15 +2501,198 @@
         updateSaveIndicator();
       }
 
-      function savePrefs() {
+      const isEmbeddedInHost = Boolean(window.parent && window.parent !== window);
+      const cloudSyncBar = $("cloudSyncBar");
+      const cloudSyncDot = $("cloudSyncDot");
+      const cloudSyncText = $("cloudSyncText");
+      const cloudSignInBtn = $("cloudSignInBtn");
+      const cloudSignOutBtn = $("cloudSignOutBtn");
+      const cloudAuth = { authReady: false, signedIn: false, isOwner: false, email: null };
+      let cloudSaveInFlight = false;
+      let cloudVersion = 0;
+
+      function getSaveBtnDefaultLabel() {
+        return "Save Changes";
+      }
+
+      function updateCloudSyncUI() {
+        if (!cloudSyncBar || !cloudSyncDot || !cloudSyncText || !cloudSignInBtn || !cloudSignOutBtn) return;
+        if (!isEmbeddedInHost) {
+          cloudSyncBar.classList.add("hidden");
+          return;
+        }
+        cloudSyncBar.classList.remove("hidden");
+        if (cloudAuth.isOwner) {
+          cloudSyncDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 flex-shrink-0";
+          cloudSyncText.textContent = "Live Sync ON" + (cloudVersion ? " (v" + cloudVersion + ")" : "") + (cloudAuth.email ? " · " + cloudAuth.email : "");
+          cloudSyncText.className = "text-[11px] text-emerald-200 truncate";
+          cloudSignInBtn.classList.add("hidden");
+          cloudSignOutBtn.classList.remove("hidden");
+        } else if (cloudAuth.signedIn) {
+          cloudSyncDot.className = "w-1.5 h-1.5 rounded-full bg-rose-400 flex-shrink-0";
+          cloudSyncText.textContent = "Read-only: " + (cloudAuth.email || "account");
+          cloudSyncText.className = "text-[11px] text-rose-200 truncate";
+          cloudSignInBtn.textContent = "Switch";
+          cloudSignInBtn.classList.remove("hidden");
+          cloudSignOutBtn.classList.remove("hidden");
+        } else {
+          cloudSyncDot.className = "w-1.5 h-1.5 rounded-full bg-sky-400 flex-shrink-0";
+          cloudSyncText.textContent = "Connected to Live Sync";
+          cloudSyncText.className = "text-[11px] text-white/75 truncate";
+          cloudSignInBtn.textContent = "Connect";
+          cloudSignInBtn.classList.remove("hidden");
+          cloudSignOutBtn.classList.add("hidden");
+        }
+        if (saveChangesBtnLabel && !cloudSaveInFlight) {
+          saveChangesBtnLabel.textContent = getSaveBtnDefaultLabel();
+        }
+      }
+
+      function buildCloudPayload() {
+        const out = cloneSavedFields();
+        delete out.adminPassword;
+        delete out.customAudioDataUrl;
+        delete out.customVideoDataUrl;
+        return out;
+      }
+
+      function savePrefs(options) {
+        const opts = options || {};
         try {
           const toSave = cloneSavedFields();
           localStorage.setItem(PREFS_KEY, JSON.stringify(toSave));
-          savedSnapshot = cloneSavedFields();
-          hasUnsavedChanges = false;
-          updateSaveIndicator();
-        } catch (e) {}
+          if (!opts.keepDirty) {
+            savedSnapshot = cloneSavedFields();
+            hasUnsavedChanges = false;
+            updateSaveIndicator();
+          }
+          return { ok: true };
+        } catch (e) {
+          const msg = (e && e.message) ? e.message : "Browser storage blocked or full";
+          if (saveStatusText && saveStatusDot && saveStatusWrap) {
+            saveStatusWrap.className = "inline-flex items-center gap-1.5 text-rose-300";
+            saveStatusDot.className = "w-1.5 h-1.5 rounded-full bg-rose-400";
+            saveStatusText.textContent = "Local save failed";
+          }
+          return { ok: false, error: msg };
+        }
       }
+
+      function publishToCloud() {
+        if (!isEmbeddedInHost) return;
+        cloudSaveInFlight = true;
+        if (saveChangesBtn) saveChangesBtn.disabled = true;
+        if (saveChangesBtnLabel) saveChangesBtnLabel.textContent = "Saving...";
+        if (saveStatusText && saveStatusDot && saveStatusWrap) {
+          saveStatusWrap.className = "inline-flex items-center gap-1.5 text-sky-300";
+          saveStatusDot.className = "w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse";
+          saveStatusText.textContent = "Saving live for everyone...";
+        }
+        window.parent.postMessage({ type: "RAYHAN_SAVE_CONFIG", config: buildCloudPayload() }, window.location.origin);
+      }
+
+      if (cloudSignInBtn) {
+        cloudSignInBtn.addEventListener("click", () => {
+          if (!isEmbeddedInHost) return;
+          window.parent.postMessage({ type: "RAYHAN_ADMIN_SIGNIN" }, window.location.origin);
+        });
+      }
+      if (cloudSignOutBtn) {
+        cloudSignOutBtn.addEventListener("click", () => {
+          if (!isEmbeddedInHost) return;
+          window.parent.postMessage({ type: "RAYHAN_ADMIN_SIGNOUT" }, window.location.origin);
+        });
+      }
+
+      if (isEmbeddedInHost) {
+        window.addEventListener("message", (event) => {
+          if (event.origin !== window.location.origin || event.source !== window.parent) return;
+          const msg = event.data;
+          if (!msg || typeof msg !== "object") return;
+          if (msg.type === "RAYHAN_AUTH_STATE") {
+            cloudAuth.authReady = Boolean(msg.authReady);
+            cloudAuth.signedIn = Boolean(msg.signedIn);
+            cloudAuth.isOwner = Boolean(msg.isOwner);
+            cloudAuth.email = msg.email || null;
+            updateCloudSyncUI();
+            return;
+          }
+          if (msg.type === "RAYHAN_AUTH_RESULT") {
+            if (!msg.ok) {
+              showToast(msg.error || "Sign-in cancelled");
+            } else if (msg.isOwner) {
+              showToast("Owner signed in! Click Save & Publish Live.");
+            } else {
+              showToast("Signed in account is not the site owner.");
+            }
+            return;
+          }
+          if (msg.type === "RAYHAN_CLOUD_CONFIG" && msg.config && typeof msg.config === "object") {
+            if (typeof msg.version === "number") cloudVersion = msg.version;
+            updateCloudSyncUI();
+            if (hasUnsavedChanges || cloudSaveInFlight) {
+              return;
+            }
+            const keepLocal = {
+              adminPassword: state.adminPassword,
+              customAudioDataUrl: state.customAudioDataUrl,
+              customVideoDataUrl: state.customVideoDataUrl
+            };
+            Object.assign(state, JSON.parse(JSON.stringify(msg.config)));
+            state.adminPassword = keepLocal.adminPassword;
+            state.customAudioDataUrl = keepLocal.customAudioDataUrl;
+            state.customVideoDataUrl = keepLocal.customVideoDataUrl;
+            try {
+              localStorage.setItem(PREFS_KEY, JSON.stringify(cloneSavedFields()));
+            } catch (e) {}
+            savedSnapshot = cloneSavedFields();
+            hasUnsavedChanges = false;
+            if (typeof applyProfileUI === "function") applyProfileUI();
+            if (typeof renderSocialsEditor === "function") renderSocialsEditor();
+            updateSaveIndicator();
+            return;
+          }
+          if (msg.type === "RAYHAN_SAVE_RESULT") {
+            cloudSaveInFlight = false;
+            if (saveChangesBtn) saveChangesBtn.disabled = false;
+            if (msg.ok) {
+              if (typeof msg.version === "number") cloudVersion = msg.version;
+              savedSnapshot = cloneSavedFields();
+              hasUnsavedChanges = false;
+              try { localStorage.setItem(PREFS_KEY, JSON.stringify(savedSnapshot)); } catch (e) {}
+              updateCloudSyncUI();
+              if (saveStatusText && saveStatusDot && saveStatusWrap) {
+                saveStatusWrap.className = "inline-flex items-center gap-1.5 text-emerald-300";
+                saveStatusDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400";
+                saveStatusText.textContent = msg.noChanges ? "Already up to date!" : "Saved live for everyone!";
+              }
+              if (discardChangesBtn) discardChangesBtn.classList.add("hidden");
+              if (saveChangesBtn) saveChangesBtn.classList.remove("ring-2", "ring-purple-300/60");
+              if (saveChangesBtnLabel) {
+                saveChangesBtnLabel.textContent = "Saved!";
+                clearTimeout(saveBtnResetTimer);
+                saveBtnResetTimer = setTimeout(() => { saveChangesBtnLabel.textContent = getSaveBtnDefaultLabel(); }, 1600);
+              }
+              showToast(msg.noChanges ? "Already saved!" : "Saved live for everyone!");
+            } else {
+              hasUnsavedChanges = true;
+              if (saveStatusText && saveStatusDot && saveStatusWrap) {
+                saveStatusWrap.className = "inline-flex items-center gap-1.5 text-rose-300";
+                saveStatusDot.className = "w-1.5 h-1.5 rounded-full bg-rose-400";
+                saveStatusText.textContent = msg.error || "Save failed";
+              }
+              if (saveChangesBtnLabel) saveChangesBtnLabel.textContent = getSaveBtnDefaultLabel();
+              showToast(msg.error || "Save failed. Try again.");
+            }
+            return;
+          }
+          if (msg.type === "RAYHAN_CLOUD_STATUS" && msg.ok === false) {
+            showToast("Live sync issue — retrying...");
+          }
+        });
+        window.parent.postMessage({ type: "RAYHAN_IFRAME_READY" }, window.location.origin);
+      }
+      updateCloudSyncUI();
 
       let toastTimer = null;
       function showToast(msg) {
@@ -3655,21 +3857,35 @@
           btn.textContent = "Reset Everything to Defaults";
           try { localStorage.removeItem(PREFS_KEY); } catch (e) {}
           Object.assign(state, JSON.parse(JSON.stringify(factoryDefaults)));
-          savePrefs();
           applyProfileUI();
           renderSocialsEditor();
-          showToast("Reset to defaults");
+          if (isEmbeddedInHost) {
+            savePrefs({ keepDirty: true });
+            publishToCloud();
+          } else {
+            const res = savePrefs();
+            showToast(res.ok ? "Reset to defaults" : ("Reset failed: " + res.error));
+          }
         });
       }
 
       if (saveChangesBtn) {
         saveChangesBtn.addEventListener("click", () => {
-          savePrefs();
-          showToast("Changes saved!");
+          if (cloudSaveInFlight) return;
+          const localRes = savePrefs({ keepDirty: isEmbeddedInHost });
+          if (isEmbeddedInHost) {
+            publishToCloud();
+            return;
+          }
+          if (!localRes.ok) {
+            showToast("Save failed: " + localRes.error);
+            return;
+          }
+          showToast("Changes saved locally!");
           if (saveChangesBtnLabel) {
             saveChangesBtnLabel.textContent = "Saved!";
             clearTimeout(saveBtnResetTimer);
-            saveBtnResetTimer = setTimeout(() => { saveChangesBtnLabel.textContent = "Save Changes"; }, 1400);
+            saveBtnResetTimer = setTimeout(() => { saveChangesBtnLabel.textContent = getSaveBtnDefaultLabel(); }, 1400);
           }
         });
       }

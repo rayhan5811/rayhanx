@@ -1,0 +1,89 @@
+{
+  "entities": {
+    "SiteConfigLive": {
+      "title": "SiteConfigLive",
+      "description": "Global profile card configuration stored in a compact 5-key envelope with a typed config map. Publicly readable; writable strictly by verified owner/admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner who created this config document.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": {
+          "type": "integer",
+          "description": "Monotonic config revision counter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when config was first published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest published update."
+        },
+        "config": {
+          "type": "object",
+          "description": "Typed profile card settings map (displayName, bio, theme, discord, media prefs, intro, and bounded socials array up to 80 items). Excludes adminPassword and base64 blobs."
+        }
+      },
+      "required": ["ownerId", "version", "createdAt", "updatedAt", "config"]
+    },
+    "SiteConfigPublic": {
+      "title": "SiteConfigPublic",
+      "description": "Legacy v1 flat profile configuration document kept read-only for seamless migration.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "displayName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "socials": { "type": "array" }
+      },
+      "required": ["ownerId", "version", "createdAt", "updatedAt", "displayName", "bio", "socials"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Admin membership document keyed by Firebase Auth UID. Managed strictly via console.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/siteConfig/live": {
+      "schema": { "$ref": "#/entities/SiteConfigLive" },
+      "description": "Primary live profile configuration document. Publicly readable by all visitors; writable strictly by verified owner/admin."
+    },
+    "/siteConfig/public": {
+      "schema": { "$ref": "#/entities/SiteConfigPublic" },
+      "description": "Legacy v1 profile configuration document (read-only fallback for migration)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin UID allowlist. Self-readable only; client writes denied."
+    }
+  }
+}
