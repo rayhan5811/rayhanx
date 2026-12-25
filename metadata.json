@@ -1,0 +1,6 @@
+{
+  "name": "Rayhan",
+  "description": "Interactive profile page for Rayhan featuring video and audio background, custom cursor, Discord presence, social links, and a built-in customization drawer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
