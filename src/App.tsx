@@ -11,15 +11,32 @@ export default function App() {
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   const iframeSrc = useMemo(() => {
+    const pathname = window.location.pathname || '';
     const search = window.location.search || '';
     const hash = window.location.hash || '';
+
+    // Forward direct /customize_<password> paths into the standalone HTML hash route
+    if (/\/customize_[^/]+$/i.test(pathname) && !hash) {
+      const slug = pathname.slice(pathname.lastIndexOf('/') + 1);
+      return `${HTML_ASSET_PATH}${search}#/${slug}`;
+    }
+
     return `${HTML_ASSET_PATH}${search}${hash}`;
   }, []);
 
   useEffect(() => {
-    const syncHash = () => {
+    const syncRoute = () => {
       const win = iframeRef.current?.contentWindow;
       if (!win) return;
+      const pathname = window.location.pathname || '';
+      if (/\/customize_[^/]+$/i.test(pathname) && !window.location.hash) {
+        const slug = pathname.slice(pathname.lastIndexOf('/') + 1);
+        const targetHash = `#/${slug}`;
+        if (win.location.hash !== targetHash) {
+          win.location.hash = targetHash;
+        }
+        return;
+      }
       if (win.location.hash !== window.location.hash) {
         win.location.hash = window.location.hash;
       }
@@ -45,10 +62,12 @@ export default function App() {
       }
     };
 
-    window.addEventListener('hashchange', syncHash);
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
     window.addEventListener('keydown', forwardKeyDown);
     return () => {
-      window.removeEventListener('hashchange', syncHash);
+      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRoute);
       window.removeEventListener('keydown', forwardKeyDown);
     };
   }, []);
@@ -60,14 +79,14 @@ export default function App() {
   };
 
   return (
-    <main className="fixed inset-0 h-screen w-screen overflow-hidden bg-black">
+    <main className="app-frame-shell">
       <iframe
         ref={iframeRef}
         src={iframeSrc}
         title="Rayhan"
         onLoad={handleLoad}
         allow="autoplay; fullscreen; clipboard-read; clipboard-write"
-        className="block h-full w-full border-0 bg-black"
+        className="app-frame-iframe"
       />
     </main>
   );
